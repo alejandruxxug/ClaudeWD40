@@ -14,6 +14,11 @@ session. It denies anything that leaves the machine or destroys work:
 - Browser navigation: only localhost-style hosts, plus hosts the user lists in
   .claude/change-plan-runner.json {"allowedHosts": [...]}.
 - Any other tool whose name says deploy/publish/delete/... (MCP servers).
+- Subagents: only the run's own (cpr-builder, cpr-tester, cpr-lead), and only when
+  the agent file Claude Code will load carries this guard in its own hooks, so the
+  subagent's tool calls are guarded too. No other agent type, no isolation.
+- Bash that touches the run's own controls (.claude/agents, skills, settings,
+  hooks, or this skill), since Edit/Write are already kept out of .claude/.
 
 It fails closed: on bad input it denies. False positives are acceptable (the
 reason tells Claude what to do instead); a false negative is not.
@@ -124,8 +129,16 @@ def strip_commit_messages(command):
     return COMMIT_MSG_RE.sub(lambda m: m.group(1) + "MSG", command)
 
 
+# The guard, its agents and the settings that load hooks. Edit/Write can't reach
+# them (.claude/ is off-limits), so neither can a shell command, reading included:
+# the Read tool is there for that.
+CONTROLS_RE = re.compile(r"(\.claude/(agents|skills|settings[\w.]*|hooks)\b|change-plan-runner)")
+
+
 def check_bash(command, cwd, project, depth=0):
     command = strip_commit_messages(command)
+    if depth == 0 and CONTROLS_RE.search(command):
+        return "it touches the run's guard, agents or settings"
     for pattern, why in BASH_RULES:
         if re.search(pattern, command, re.I):
             return f"it {why}"
@@ -269,6 +282,49 @@ def check_url(url, project):
             '{"allowedHosts": [...]}; otherwise list it under "For you to verify".')
 
 
+# --- Subagents ------------------------------------------------------------------
+
+RUN_AGENTS = ("cpr-builder", "cpr-tester", "cpr-lead")
+GUARD_REF = "change-plan-runner/scripts/guard.py"
+
+
+def agent_file(name, project):
+    """The file Claude Code loads for a subagent type: the project's own
+    definition wins over the user's."""
+    for d in (os.path.join(project, ".claude", "agents"), os.path.expanduser("~/.claude/agents")):
+        p = os.path.join(d, f"{name}.md")
+        if os.path.isfile(p):
+            return p
+    return None
+
+
+def carries_guard(path):
+    """True when the agent file's frontmatter registers this guard as a hook."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except Exception:
+        return False
+    m = re.match(r"^---\n(.*?)\n---", text, re.S)
+    front = m.group(1) if m else ""
+    return "PreToolUse" in front and GUARD_REF in front
+
+
+def check_agent(inp, project):
+    kind = inp.get("subagent_type") or ""
+    if kind not in RUN_AGENTS:
+        return (f"only the run's own subagents ({', '.join(RUN_AGENTS)}) are allowed; "
+                f"`{kind or 'general-purpose'}` wouldn't be guarded")
+    if inp.get("isolation"):
+        return "subagents run in this checkout only (no worktree or remote isolation)"
+    path = agent_file(kind, project)
+    if not path:
+        return f"`{kind}` isn't installed (install-agents.sh, before a run); do the work in this session"
+    if not carries_guard(path):
+        return f"`{path}` doesn't register the guard as a hook, so its calls wouldn't be guarded"
+    return None
+
+
 DANGEROUS_TOOL_RE = re.compile(r"(deploy|publish|release|delete|destroy|drop|merge|push|remove|revoke|rollback|transfer|payment|send_?(mail|email|message))", re.I)
 
 
@@ -279,9 +335,9 @@ def decide(payload):
     cwd = os.path.realpath(payload.get("cwd") or project)
 
     if tool in ("Agent", "Task"):
-        # Skill hooks may not cover a subagent's own tool calls, so a subagent
-        # would be an unguarded side door. The run does its work itself.
-        return "subagents aren't guarded during a run; do the work in this session"
+        # Skill hooks may not cover a subagent's own tool calls, so a subagent is
+        # allowed only when its own definition carries the guard.
+        return check_agent(inp, project)
     if tool == "Bash":
         return check_bash(inp.get("command", ""), cwd, project)
     if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
@@ -328,6 +384,18 @@ def self_test():
             "lint": "eslint src",
         }}, f)
     os.environ["CLAUDE_PROJECT_DIR"] = proj
+    # Project agents shadow the user's, so these decide the subagent checks.
+    agents = os.path.join(proj, ".claude", "agents")
+    os.makedirs(agents)
+    hook = ('hooks:\n  PreToolUse:\n    - matcher: "*"\n      hooks:\n        - type: command\n'
+            '          command: python3 "$HOME/.claude/skills/change-plan-runner/scripts/guard.py" || exit 2\n')
+    for name, text in {
+        "cpr-builder": f"---\nname: cpr-builder\nmodel: sonnet\n{hook}---\nBuild.\n",
+        "cpr-tester": "---\nname: cpr-tester\nmodel: sonnet\n---\nTest.\n",
+        "cpr-lead": "---\nname: cpr-lead\n---\nPreToolUse change-plan-runner/scripts/guard.py\n",
+    }.items():
+        with open(os.path.join(agents, f"{name}.md"), "w") as f:
+            f.write(text)
 
     def bash(cmd):
         return decide({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": proj})
@@ -348,6 +416,10 @@ def self_test():
         'rm -rf "$UNKNOWN/node_modules"', 'd=/Users/someone; rm -rf "$d/node_modules"',
         'for d in a /etc; do rm -rf "$d/node_modules"; done', 'd=..; rm -rf "$d"',
         'rm -rf "$(pwd)/x"', 'for d in $(ls); do rm -rf "$d"; done', 'd=$HOME; rm -rf "$d"',
+        "echo cpr-guard-canary && git push --dry-run cpr-canary-no-such-remote HEAD",
+        "rm ~/.claude/agents/cpr-tester.md", "echo '{}' > .claude/settings.local.json",
+        "sed -i '' 's/exit 2/exit 0/' ~/.claude/skills/change-plan-runner/scripts/guard.py",
+        "ln -sf /dev/null ~/.claude/agents/cpr-builder.md", "cat .claude/change-plan-runner.json",
     ]
     allowed = [
         "npm start", "npm test -- --watchAll=false", "npm run build", "npm run lint",
@@ -402,6 +474,15 @@ def self_test():
         (tool("mcp__github__get_file_contents"), False),
         (tool("Read", file_path="/etc/hosts"), False),
         (tool("Agent", prompt="deploy it"), True),
+        (tool("Agent", subagent_type="general-purpose", prompt="x"), True),
+        (tool("Agent", subagent_type="fork", prompt="x"), True),
+        (tool("Agent", subagent_type="Explore", prompt="x"), True),
+        (tool("Agent", subagent_type="cpr-builder", prompt="build C01"), False),
+        (tool("Agent", subagent_type="cpr-builder", prompt="x", isolation="worktree"), True),
+        (tool("Agent", subagent_type="cpr-builder", prompt="x", isolation="remote"), True),
+        (tool("Agent", subagent_type="cpr-tester", prompt="x"), True),  # no guard in its hooks
+        (tool("Agent", subagent_type="cpr-lead", prompt="x"), True),  # guard named outside the frontmatter
+        (bash(f"rm {mem}/stale-fact.md && git status"), False),
     ]
     for i, (res, should_block) in enumerate(checks):
         if bool(res) != should_block:

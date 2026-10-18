@@ -7,7 +7,7 @@ skills for everyday web development. Spray on, loosen stuck workflows.
 
 | Skill | What it does |
 |-------|--------------|
-| [`change-plan-runner`](skills/change-plan-runner/SKILL.md) | Hand Claude a list of changes and walk away. It asks every question up front (each option comes with an example of what happens next), sets up and proves a test environment (test harness, dev server, a connected Chrome, logins) while you're still there, then for each change does **change → test on localhost in Chrome → fix → retest → one local commit**. It ends with a short summary and a full Markdown report, including anything only you can verify after a deploy. Nothing is pushed or deployed. |
+| [`change-plan-runner`](skills/change-plan-runner/SKILL.md) | Hand Claude a list of changes, or a feature spec it breaks into one, and walk away. Runs solo or as an orchestrator over a guarded team: **Sonnet builds and tests, Opus diagnoses and fixes**, one agent at a time. It asks every question up front (each option comes with an example of what happens next), sets up and proves a test environment (test harness, dev server, a connected Chrome, logins) while you're still there, then for each change does **change → test on localhost in Chrome → fix → retest → one local commit**. It ends with a short summary and a full Markdown report, including anything only you can verify after a deploy. Nothing is pushed or deployed. |
 | [`pixel-game-studio`](skills/pixel-game-studio/SKILL.md) | Run a small 2D / pixel-art game like a tiny studio. Claude is the producer: an **art** subagent (Opus) draws in Aseprite and mocks every screen in Figma (Figwright), the **user approves the view before any code**, a **builder** (Sonnet) builds it to match, and a **tester** (Sonnet) drives the game through a test backdoor and compares screenshots to the views. Visual bugs loop tester → art (confirms) → builder. Sound is sourced legally (CC0/CC-BY), auditioned by ear, and processed outside the game. Decisions go in a design log in the user's own words. |
 
 ## Sandboxed by design
@@ -27,7 +27,11 @@ for the rest of the session and **blocks**:
   drops, recursive deletes outside the project
 - writes to `.claude/`, `.git/` or outside the project
 - browsing anywhere but localhost (opt-in list in `.claude/change-plan-runner.json`)
-- MCP tools named deploy/publish/delete/merge/…, and subagents
+- MCP tools named deploy/publish/delete/merge/…, shell commands that touch
+  `.claude/agents`, `skills` or `settings`, and every subagent except the run's own
+  `cpr-builder`, `cpr-tester` and `cpr-lead`. Those three carry the guard in their own
+  frontmatter, the guard refuses one whose installed file doesn't, and preflight
+  proves it with a canary run **inside** a subagent.
 
 It fails closed: no Python or no guard script means every tool call is blocked. The
 skill's preflight runs a harmless canary and won't hand off unless the guard blocks
@@ -50,6 +54,12 @@ ln -s "$PWD/skills/change-plan-runner" ~/.claude/skills/change-plan-runner
 
 # Or a single project:
 cp -R skills/change-plan-runner /path/to/project/.claude/skills/
+```
+
+For team mode, also install the run's subagents (symlinks in `~/.claude/agents/`):
+
+```bash
+skills/change-plan-runner/scripts/install-agents.sh
 ```
 
 Start a new Claude Code session and the skill shows up. It triggers on its own when

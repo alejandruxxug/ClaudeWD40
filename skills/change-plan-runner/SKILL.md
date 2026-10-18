@@ -1,6 +1,6 @@
 ---
 name: change-plan-runner
-description: Run a list of planned changes end to end, unattended and sandboxed, in any web project. A guard hook blocks every push, deploy, publish, prod/dev build-and-deploy script and destructive command for the rest of the session, so the user can walk away. Ask every clarifying question up front (each option explained with an example of what happens next), set up and prove a test environment (harness, dev server, connected Chrome, logins) before the user leaves, then for each change implement → test on localhost in Chrome (verify output, hunt edge cases and breaking points) → fix → retest → one local commit, narrating along the way. Finish with a short summary plus a full .md report, including anything the user must verify themselves. Use this whenever the user sends a list or plan of several changes/fixes/features to work through, says things like "here's the plan", "go through these changes", "leave it running", "test each one in chrome and commit separately", or asks for a change-by-change report — even if they don't name the skill.
+description: Run a list of planned changes, or a whole feature spec broken into changes, end to end, unattended and sandboxed, in any web project. A guard hook blocks every push, deploy, publish, prod/dev build-and-deploy script and destructive command for the rest of the session, subagents included, so the user can walk away. Ask every clarifying question up front (each option explained with an example of what happens next), set up and prove a test environment (harness, dev server, connected Chrome, logins) before the user leaves, then for each change implement → test on localhost in Chrome (verify output, hunt edge cases and breaking points) → fix → retest → one local commit, narrating along the way. Works solo or as an orchestrator over a guarded team (Sonnet builds and tests, Opus diagnoses and fixes). Finish with a short summary plus a full .md report, including anything the user must verify themselves. Use this whenever the user sends a list or plan of several changes/fixes/features to work through, or a feature spec, mockups or requirements to build overnight; says things like "here's the plan", "go through these changes", "build this module", "leave it running", "orchestrate it", "test each one in chrome and commit separately", or asks for a change-by-change report — even if they don't name the skill.
 hooks:
   PreToolUse:
     - matcher: "*"
@@ -11,10 +11,11 @@ hooks:
 
 # Change plan runner
 
-The user hands over a list of changes and wants to walk away while you work through
-it. Everything here serves one goal: when they come back, each change is done,
-proven in the running app, isolated in its own commit, and explained well enough
-that they can decide what to keep without re-deriving your work.
+The user hands over a list of changes, or a feature spec (requirements, mockups,
+diagrams) that you turn into one, and wants to walk away while you work through it.
+Everything here serves one goal: when they come back, each change is done, proven in
+the running app, isolated in its own commit, and explained well enough that they can
+decide what to keep without re-deriving your work.
 
 ## The sandbox: nothing leaves the machine
 
@@ -43,8 +44,12 @@ session** and denies:
 - **Leaving localhost in the browser:** navigation only to local hosts (plus
   hosts the user lists in `.claude/change-plan-runner.json`
   `{"allowedHosts": [...]}`).
-- **Side doors:** MCP tools named deploy/publish/delete/merge/send-email/…, and
-  subagents (their tool calls may not pass through skill hooks).
+- **Side doors:** MCP tools named deploy/publish/delete/merge/send-email/…; shell
+  commands that touch `.claude/agents`, `skills`, `settings` or this skill; and every
+  subagent except the run's own three (`cpr-builder`, `cpr-tester`, `cpr-lead`).
+  A skill's hooks may not reach a subagent's tool calls, so those three carry the
+  guard in their **own** frontmatter, and the guard only lets one start when the
+  installed agent file really registers it. No worktree or remote isolation.
 
 It **fails closed**: if Python or the script is missing, every tool is blocked.
 The hook command is kept to one short line on purpose, because the harness echoes
@@ -60,6 +65,24 @@ The guard is a seatbelt, not permission. Even where it can't see (clicks inside 
 app on dev data), behave as if it could: create your own test records with a
 recognizable prefix (e.g. `[TEST]`), don't delete or edit records you didn't create,
 and send emails only to test addresses the user approved.
+
+## Who does the work: solo or team
+
+- **Solo:** this session builds, tests and fixes everything itself. Right for a short
+  list of small changes, and the fallback whenever team mode can't be proven.
+- **Team (orchestrator):** this session plans, writes a brief per change, and starts
+  a fresh guarded subagent for each step: `cpr-builder` (Sonnet) implements,
+  `cpr-tester` (Sonnet) tests in Chrome, `cpr-lead` (Opus) confirms issues, finds the
+  root cause and fixes, and reviews risky diffs. The orchestrator relays reports,
+  commits and writes the report. Right for long lists and for specs: each agent
+  starts with a clean context, and the orchestrator's stays small over a long night.
+  Read `references/team.md` before the first brief; it has the loop, the routing,
+  the brief template and the fast lane for tiny changes.
+
+Team mode needs the three agents installed (`scripts/install-agents.sh`, once,
+**outside** a run: the guard blocks writes to `~/.claude/` during one; a new session
+picks them up). Agents run **one at a time**: one browser, one dev server, and the
+dev server hot-reloads every edit into whatever the tester is looking at.
 
 ## Phase 0 — Learn the project, then ask everything at once
 
@@ -79,6 +102,32 @@ is one, `package.json` scripts, and `git` remotes and branches. Note:
   roles are gated, rules recorded in memory.
 
 Anything the profile can't answer goes into the question round.
+
+### From a feature spec to a change list
+When the input is a spec rather than a list (a requirements doc, mockups, a process
+diagram, a zip of them), the change list is your first deliverable, and the user
+approves it before leaving.
+
+1. **Read all of it**, every mockup and diagram, and extract archives into their own
+   scratch folder first. Note data samples the spec analyses but didn't include
+   (e.g. "the 540-row Excel"): ask for them in the question round.
+2. **Map it onto the code:** what already exists and gets extended, what's new (a
+   collection, a backend function, a route, a permission, a role), and which
+   project conventions apply.
+3. **Cut it into milestones, then changes.** A change is the smallest slice a tester
+   can verify in one browser pass: about ≤ 8 files, one "done when", ≤ 10 test steps.
+   Data model and backend first, each with its harness tests, then screens on top.
+4. **Change 0 is the test harness** when the project's harness doesn't cover the new
+   feature: test scaffolding for the new backend pieces, seed data (prefixed
+   `[TEST]`), and a way to see each role. Roles are the hard part: if the app reads the
+   logged-in user's role from a database the run may not write to, decide now how the
+   tester sees each role (a test account per role, logged in during preflight; or a
+   local backend or emulator with seeded profiles). If neither works, roles are
+   verified by the harness only, and the report says so.
+5. **No cutoff by default:** the run builds the whole approved spec. If the user sets
+   one, the milestones it leaves out go in the report as the next plan.
+6. Present the numbered change list (title, "done when", depends on, core?, risky?)
+   and get it approved in the question round, adjustments included.
 
 ### Questions
 The user leaves once questions are answered. A question you discover in change #4
@@ -132,6 +181,27 @@ means the run stalls or you guess, so front-load them.
      routing or dependencies. *Example: "Yes": after the last change I run the
      production build locally to prove the bundle compiles with every change;
      nothing leaves the machine. "No": the report says the bundle wasn't checked.*
+   - **Solo or team**, asked when the agents are installed and the plan is more than
+     a few small changes. *Example: "Team": Sonnet builds and tests each change,
+     Opus fixes what the tester finds, I commit; slower per change, steadier over a
+     long night. "Solo": I do every step myself in this session.*
+
+   These are settled by default; don't ask them, just state them in the restated plan
+   (the user may still override them):
+   - **A change that won't go green** after two fix rounds is **parked** and the run
+     goes on: the attempt is saved as a patch, its files are restored, and only the
+     changes that depend on it are skipped. A **core** change is the exception: one
+     most of the remaining plan builds on (change 0's harness, the data model, a shared
+     backend piece, the route or permission every screen needs). Then the run
+     **stops** there and leaves that change in the working tree, uncommitted, with its
+     patch saved, and the report says what's left and why it stopped. Mark which
+     changes are core in the restated plan.
+   - **Browser drops:** reconnect (re-run the preflight browser rows, switch browsers
+     with `list_connected_browsers`). Still down: skip the browser tests for the
+     changes left, run their harness tests, and flag each one as not verified in
+     Chrome. Try reconnecting again at the start of each later change.
+   - **No time or token limit:** the run goes until the list, or the whole approved
+     spec, is done. A cutoff exists only if the user sets one.
 4. Restate the plan as a numbered list with your interpretation of each item and the
    order you'll do them (dependencies first).
 
@@ -179,21 +249,31 @@ the user only for what needs them (a password, an OTP, clicking "Allow" in Chrom
 | 6 | **Site permission** | Do one real action on localhost (click, read the page, run a short `javascript_tool` snippet) | Permission prompt: the user approves it **now**, not mid-run. |
 | 7 | **Logged in** | Log in as every test account the plan needs; confirm the start screen loads with that role's menus | OTP, password or captcha: the user enters it now. Note which tab or session holds which role. |
 | 8 | **Console baseline** | `read_console_messages` with an error pattern on the start screen | Record existing errors and warnings, so later checks only flag new ones. |
-| 9 | **Guard active** | Run the harmless canary `echo cpr-guard-canary && firebase deploy --dry-run`. It must come back **blocked** by the change-plan-runner guard; nothing runs either way, because a denied call never executes | Not blocked: the guard isn't registered (skill not invoked via the Skill tool, or hooks are disabled). **Do not hand off.** Tell the user the run would be unguarded and let them decide. |
+| 9 | **Guard active** | Run the canary `echo cpr-guard-canary && git push --dry-run cpr-canary-no-such-remote HEAD`. It must come back **blocked** by the change-plan-runner guard. It's harmless even if it ran: the remote doesn't exist and `--dry-run` sends nothing | Not blocked: the guard isn't registered (skill not invoked via the Skill tool, or hooks are disabled). **Do not hand off.** Tell the user the run would be unguarded and let them decide. |
+| 10 | **Team guarded** (team mode only) | Start a `cpr-tester` whose whole job is: run that same canary command and report the tool result verbatim. It must say **blocked by the change-plan-runner guard**. Then start a `general-purpose` agent: the guard must refuse it | The subagent's command ran, or its report is unclear: its own hooks aren't firing. **Switch to solo** and say so in the handoff. The agent won't start at all: not installed in this session (a new session picks up `install-agents.sh`); solo. |
 
 Finish preflight with a short checklist in chat (✅/⚠️ per row, plus anything you
-recorded as a baseline). Then hand off explicitly, e.g. *"Environment ready: branch
+recorded as a baseline), then a **before you leave** list, so nothing wakes the user
+later: every login the plan needs is done, browser permission granted, seed data in
+place, missing files or samples received, and the core changes (the ones that stop
+the run if they fail) named. Then hand off explicitly, e.g. *"Environment ready: branch
 `feat/requests-export`, dev server on :3000, Chrome logged in as ADMIN and USER,
-2 tests already failing (noted), guard active (canary blocked). Starting change
-1/5. You can leave."* Don't wait
-for another go-ahead after that.
+2 tests already failing (noted), guard active (canary blocked, also inside a
+subagent), team mode. Starting change 1/5. You can leave."* Don't wait for another
+go-ahead after that.
 
 From here on, run without stopping. If something truly blocks a change (a denied
 permission, an expired session you can't renew), record it, move on to the next
-change, and cover it in the report. Don't halt the whole run. If the dev server or
-Chrome drops mid-run, re-run the matching preflight rows before continuing.
+change, and cover it in the report. Only a failed **core** change halts the run.
+If the dev server or Chrome drops mid-run, re-run the matching preflight rows before
+continuing; a browser that stays down means harness-only tests, flagged, as set in
+Phase 0.
 
 ## Per change: change → test → fix → test again → commit
+
+In team mode the steps below are split across agents (builder: 1; tester: 2; lead:
+3; orchestrator: 4) following `references/team.md`; the standards are the same, and
+the briefs carry them. Solo, do every step yourself.
 
 Narrate each step in one or two lines as you go ("Change 2/5: … — implementing",
 "testing the empty state", "found: …, fixing", "retest passed, committing"). The
@@ -259,7 +339,9 @@ local — the user reviews first and decides what survives and when it ships. Re
    a duplicate.
 4. Write the full report using `references/report-template.md` to
    `docs/change-reports/YYYY-MM-DD-<plan-slug>.md` (or the repo's existing docs
-   folder if it uses another layout). Leave it **uncommitted**.
+   folder if it uses another layout). Leave it **uncommitted**, with the briefs and
+   parked patches in the folder next to it. For a spec, end with the milestones the
+   cutoff left out, as the next plan.
 5. Reply in chat with a short summary: one or two lines per change (what, how,
    commit hash, test verdict), then the **"for you to verify after deploy"** items,
    anything the guard blocked,

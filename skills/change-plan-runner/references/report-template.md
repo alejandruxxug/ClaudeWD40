@@ -2,7 +2,9 @@
 
 - **Date:** YYYY-MM-DD
 - **Repo / branch:** `<repo>` · `<type>/<plan-slug>` (from `origin/<integration branch>` @ `<hash>`), **not pushed**
-- **Commits:** N (one per change)
+- **Commits:** N (one per change) · **Parked:** none | C<nn> (patch in the briefs folder)
+- **Run mode:** solo | team (builder/tester Sonnet, lead Opus; subagent canary blocked) · **Briefs:** `docs/change-reports/<date>-<plan-slug>/`
+- **Scope:** the whole list | the whole spec | stopped at core change C<nn> (left uncommitted in the working tree)
 - **Backend deploys:** none | dev: `<names>` (prod untouched) · **Frontend deploys:** none
 - **Local build:** not run | ✅ | ❌ (see below)
 - **Preflight baseline:** tests already failing before the run, console errors already present
@@ -38,11 +40,23 @@ Answers from the upfront questions, plus defaults chosen without asking (and why
 - Harness: which suites, pass/fail
 - Console/network: clean vs baseline | …
 
-**Issues found and fixed:** problem → cause → fix (each re-tested).
+**Issues found and fixed:** problem → cause → fix (each re-tested). In team mode,
+who found and who fixed it (tester → lead), and the lead's review verdict for risky
+changes.
 
 **Known limitations / not verified:** …
 
 <!-- repeat per change -->
+
+## Parked changes
+
+Per parked change: what was tried, the lead's last diagnosis, the patch path, and
+which later changes were skipped because they depend on it.
+
+## Next plan
+
+For a spec: the milestones the cutoff left out, as a numbered change list ready for
+the next run.
 
 ## Findings outside scope
 
