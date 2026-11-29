@@ -139,6 +139,19 @@ in Obsidian or similar). The minimum set, all plain English with short tables:
 | Architecture | code map, script/scene format, backdoor flags, scene table | builder |
 | Sound | inventory: cue → file → source → licence; picks to confirm by ear | builder |
 
+**If the repo keeps a `kb.config.yml`** (the `knowledge-base` skill, usually the
+*solo* profile), use its files instead of growing these notes' logs. Logs that
+several lanes append to in one file conflict as soon as two agents work at once.
+Instead: a design decision becomes a `decision` (record it `accepted` once the user
+has chosen, quoting their words in **Decision**); a progress-log row becomes a
+`history` entry; every visual bug from the tester, playtest friction or broken
+sound becomes a `finding` (`--source playtest`), moved to `fixed` by the builder and
+to `verified` only after the tester or the user sees it in the game; player-facing
+changes become `change` fragments, which `kb release` turns into update notes. The
+notes above stay as the human-readable hub and link to those folders. Numbers that
+drive the game's feel (speeds, prices, drop rates, timings) deserve a decision with
+**Revisit if**, so no agent quietly "rebalances" them.
+
 If the project must log AI mistakes (school projects often do), add a row the moment
 one is caught, including your own. Be honest and specific: what the AI did, why it
 was wrong, the fix. Never invent entries.
