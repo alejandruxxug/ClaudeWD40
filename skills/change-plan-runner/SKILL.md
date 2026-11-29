@@ -100,6 +100,9 @@ is one, `package.json` scripts, and `git` remotes and branches. Note:
   deploy to each. Anything that touches prod is off-limits for this skill.
 - **Conventions**: language of code vs UI copy, commit style, how permissions or
   roles are gated, rules recorded in memory.
+- **Knowledge base**: a `kb.config.yml` means the repo uses the `knowledge-base`
+  skill, so changes are recorded in it (see Commit and Finish) and its profile
+  (*solo* / *team*) says which fields only a person may change.
 
 Anything the profile can't answer goes into the question round.
 
@@ -325,6 +328,12 @@ the harness and code review for that change and list it under "for you to verify
 One commit per change, in the project's commit style, body says *why*, with the
 session's attribution trailer. Stage only that change's files. The commit stays
 local — the user reviews first and decides what survives and when it ships. Record the short hash for the report.
+If the repo keeps a knowledge base (`kb.config.yml`), the commit also carries that
+change's records, the way the `knowledge-base` skill describes: the observed docs
+it touched (`kb affected`), a `history` entry, a `change` fragment if users would
+notice, and a `finding` marked `fixed` if it fixed one. The skill's hook rejects a
+commit that edits history or (on a *team* repo) a human-owned field. Don't fight
+it; note it for the report.
 
 ## Finish
 
@@ -337,11 +346,25 @@ local — the user reviews first and decides what survives and when it ships. Re
    decision the user made in the question round that applies beyond this plan, or
    deploys the user still has to do. Update an existing memory rather than adding
    a duplicate.
-4. Write the full report using `references/report-template.md` to
-   `docs/change-reports/YYYY-MM-DD-<plan-slug>.md` (or the repo's existing docs
-   folder if it uses another layout). Leave it **uncommitted**, with the briefs and
-   parked patches in the folder next to it. For a spec, end with the milestones the
-   cutoff left out, as the next plan.
+4. Write the full report using `references/report-template.md`. Where it goes
+   depends on whether the repo keeps a knowledge base:
+   - **The repo has a `kb.config.yml`** (the `knowledge-base` skill): durable facts
+     go into the knowledge base, not into a report folder beside it, because report
+     folders duplicate the knowledge base and go stale. Each change's commit already
+     carries its own `history` entry and `change` fragment (see step 4 of the
+     per-change loop). Here, add a `finding` (`--source run`) for each parked
+     change, open issue and "verify after deploy" item, and a `decision` draft for
+     each decision from the question round that outlives the plan (`accepted` only
+     on a *solo* profile where the user decided). Leave these uncommitted for the
+     user to review. Then write the report itself, with links to those files, to
+     `/tmp/change-reports/YYYY-MM-DD-<plan-slug>.md`, outside the repo, with the
+     briefs and parked patches next to it. Its text is ready to paste as the PR
+     description.
+   - **No knowledge base:** write it to `docs/change-reports/YYYY-MM-DD-<plan-slug>.md`
+     (or the repo's existing docs folder if it uses another layout). Leave it
+     **uncommitted**, with the briefs and parked patches in the folder next to it.
+
+   For a spec, end with the milestones the cutoff left out, as the next plan.
 5. Reply in chat with a short summary: one or two lines per change (what, how,
    commit hash, test verdict), then the **"for you to verify after deploy"** items,
    anything the guard blocked,

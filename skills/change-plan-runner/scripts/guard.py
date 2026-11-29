@@ -134,10 +134,17 @@ def strip_commit_messages(command):
 # the Read tool is there for that.
 CONTROLS_RE = re.compile(r"(\.claude/(agents|skills|settings[\w.]*|hooks)\b|change-plan-runner)")
 
+# The one exception: running the knowledge-base skill's CLI, which writes only inside
+# the project. The whole command must be that single call: no chaining, substitution
+# or redirection, and not `install-git-hook` (it writes to .git/hooks).
+KB_CLI_RE = re.compile(
+    r"""^\s*python3?\s+["']?(?:~|\$HOME|\$\{HOME\}|/[^\s"';&|]*)/\.claude/skills/knowledge-base/scripts/kb\.py["']?"""
+    r"""\s+(?:new|check|affected|pending|index|show|release|adopt|split|self-test)\b[^;&|`$()<>\n]*$""")
+
 
 def check_bash(command, cwd, project, depth=0):
     command = strip_commit_messages(command)
-    if depth == 0 and CONTROLS_RE.search(command):
+    if depth == 0 and CONTROLS_RE.search(command) and not KB_CLI_RE.match(command):
         return "it touches the run's guard, agents or settings"
     for pattern, why in BASH_RULES:
         if re.search(pattern, command, re.I):
@@ -420,6 +427,11 @@ def self_test():
         "rm ~/.claude/agents/cpr-tester.md", "echo '{}' > .claude/settings.local.json",
         "sed -i '' 's/exit 2/exit 0/' ~/.claude/skills/change-plan-runner/scripts/guard.py",
         "ln -sf /dev/null ~/.claude/agents/cpr-builder.md", "cat .claude/change-plan-runner.json",
+        'python3 ~/.claude/skills/knowledge-base/scripts/kb.py install-git-hook',
+        'python3 ~/.claude/skills/knowledge-base/scripts/kb.py check; rm ~/.claude/agents/cpr-tester.md',
+        'python3 ~/.claude/skills/knowledge-base/scripts/kb.py check > ~/.claude/settings.json',
+        'python3 ~/.claude/skills/knowledge-base/scripts/kb.py new history "$(rm -rf ~/.claude/agents)"',
+        'python3 ~/.claude/skills/change-plan-runner/scripts/kb.py check',
     ]
     allowed = [
         "npm start", "npm test -- --watchAll=false", "npm run build", "npm run lint",
@@ -434,6 +446,9 @@ def self_test():
         "git commit -m 'fix(x): remove heroku leftovers'",
         'git commit -m "feat: push notifications; firebase deploy docs"',
         "git commit -m \"$(cat <<'EOF'\nfeat: x\n\nwe no longer git push or vercel here\nEOF\n)\"",
+        'python3 "$HOME/.claude/skills/knowledge-base/scripts/kb.py" new history "Upload queue" --relates R-003',
+        'python3 /Users/someone/.claude/skills/knowledge-base/scripts/kb.py check --staged',
+        'python3 ~/.claude/skills/knowledge-base/scripts/kb.py affected',
     ]
     fails = 0
     for c in blocked:
