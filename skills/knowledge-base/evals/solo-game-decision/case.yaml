@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: solo-game-decision
+expected_outcome: |
+  The knowledge base is initialised with the solo profile (no intake, no requirements). COIN_VALUE
+  becomes 5. A decision records the coin value as accepted, quoting the user's words, naming the
+  cost, and with a Revisit if. The floaty jump is a finding (open, not fixed). The existing Game
+  Design doc is kept and not overwritten. Everything is committed and kb check passes.
+context:
+  scaffold_script: place-files.sh

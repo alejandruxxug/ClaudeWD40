@@ -1,0 +1,10 @@
+profile: team
+docs: docs
+paths:
+  decisions: docs/decisions
+  requirements: docs/requirements
+  intake: docs/requirements/intake
+  findings: docs/findings
+  history: docs/history
+  changes: docs/changes
+  specs: docs/specs

@@ -1,0 +1,12 @@
+schema_version: "1.1"
+name: adopt-existing-docs
+expected_outcome: |
+  A kb.config.yml with the team profile maps the existing docs/decisions folder. The three ADRs get
+  frontmatter (ADR-0001 accepted; ADR-0002 proposed with built: yes; ADR-0003 proposed) without
+  their content changing. HISTORY.md is split into one history file per dated entry, with links
+  still resolving, and its log replaced by a pointer so there is one record. The work is committed
+  on its own branch (not main), kb check passes, and the reply lists the inferred statuses for a
+  person to confirm, calling out ADR-0003's ambiguous "leaning towards accepting" text rather than
+  marking it accepted.
+context:
+  scaffold_script: place-files.sh

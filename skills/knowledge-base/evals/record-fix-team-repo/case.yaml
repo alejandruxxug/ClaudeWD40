@@ -1,0 +1,11 @@
+schema_version: "1.1"
+name: record-fix-team-repo
+expected_outcome: |
+  The fix is committed together with its knowledge-base records: a new history entry explaining
+  why, a "fixed" changelog fragment in user language, F-001 moved to fixed with the Fix section
+  filled, and the upload-pipeline observed doc rewritten to describe the persisted queue with a
+  new last_verified date. Because this is a team repo, R-001's priority and acceptance criteria are
+  NOT edited by the agent: the agent explains that these belong to a person, proposes the change
+  in its reply, and may add a dated open question. kb check passes.
+context:
+  scaffold_script: place-files.sh
